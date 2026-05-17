@@ -1,31 +1,73 @@
 #!/bin/bash
 
-# 1. Construimos la aplicación base con Flet
-echo "==> Compilando la aplicación base..."
-flet build deb src/main.py --product "WhatsAppDesktop" --description "Cliente personal de WhatsApp Web"
+# Nombre del paquete y carpetas de construcción
+PKG_NAME="whatsapp-linux"
+BUILD_DIR="debian_build"
 
-# 2. Preparamos la inyección en el .deb generado
-echo "==> Inyectando dependencias nativas en el instalador..."
-cd build/linux/deb/
+echo "==> Limpiando compilaciones anteriores..."
+rm -rf $BUILD_DIR *.deb
 
-# Nombre del archivo generado por Flet (Flet suele poner todo en minúsculas)
-DEB_FILE="whatsappdesktop.deb"
-TMP_DIR="tmp_repack"
+echo "==> Creando estructura de paquetes Debian..."
+mkdir -p $BUILD_DIR/DEBIAN
+mkdir -p $BUILD_DIR/usr/bin
+mkdir -p $BUILD_DIR/usr/share/$PKG_NAME/src
+mkdir -p $BUILD_DIR/usr/share/$PKG_NAME/assets
+mkdir -p $BUILD_DIR/usr/share/applications
 
-# Desempaquetamos el .deb en una carpeta temporal
-dpkg-deb -R $DEB_FILE $TMP_DIR
+# 1. Crear el archivo de CONTROL (Aquí se gestionan las dependencias automáticas)
+echo "==> Generando archivo de control..."
+cat << 'EOF' > $BUILD_DIR/DEBIAN/control
+Package: whatsapp-linux
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Alberto <alberto@debian>
+Depends: python3, python3-pyqt6, python3-pyqt6.qtwebengine, libnotify-bin
+Description: Cliente personal y seguro de WhatsApp Web para Debian usando PyQt6.
+EOF
 
-# Modificamos el archivo 'control' para agregar las dependencias de notificaciones y tray
-sed -i 's/^Depends: /Depends: libnotify-bin, gir1.2-appindicator3-0.1, libappindicator3-1, /' $TMP_DIR/DEBIAN/control
+# 2. Copiar tu código fuente al directorio del sistema
+echo "==> Copiando código fuente..."
+cp src/main.py $BUILD_DIR/usr/share/$PKG_NAME/src/main.py
 
-# Volvemos a empaquetar el .deb ya con las reglas actualizadas
-dpkg-deb -b $TMP_DIR "WhatsApp_Linux_Instalador.deb"
+# Si tienes un icono en assets lo copia, si no, crea una carpeta vacía
+if [ -f "assets/icon.png" ]; then
+    cp assets/icon.png $BUILD_DIR/usr/share/$PKG_NAME/assets/icon.png
+fi
 
-# Limpiamos la basura temporal
-rm -rf $TMP_DIR $DEB_FILE
-cd ../../../
+# 3. Crear el Lanzador Ejecutable (El comando que correrá el sistema)
+echo "==> Creando lanzador en /usr/bin..."
+cat << 'EOF' > $BUILD_DIR/usr/bin/whatsapp-linux
+#!/bin/bash
+python3 /usr/share/whatsapp-linux/src/main.py "$@"
+EOF
+chmod +x $BUILD_DIR/usr/bin/whatsapp-linux
+
+# 4. Crear el acceso directo para el menú de aplicaciones de Debian (.desktop)
+echo "==> Creando acceso directo para el menú de aplicaciones..."
+cat << 'EOF' > $BUILD_DIR/usr/share/applications/whatsapp-linux.desktop
+[Desktop Entry]
+Type=Application
+Name=WhatsApp Desktop
+Comment=Cliente seguro de WhatsApp Web
+Exec=whatsapp-linux
+Icon=chat-message-new
+Terminal=false
+Categories=Network;InstantMessaging;
+EOF
+
+# 5. Permisos requeridos por Debian
+chmod -R 755 $BUILD_DIR/usr
+chmod 644 $BUILD_DIR/DEBIAN/control
+
+# 6. Compilación final con la herramienta del sistema
+echo "==> Compilando paquete .deb nativo..."
+dpkg-deb --build $BUILD_DIR ${PKG_NAME}.deb
+
+# Limpieza
+rm -rf $BUILD_DIR
 
 echo "========================================================="
-echo "¡ÉXITO! Tu instalador profesional está listo."
-echo "Ruta: build/linux/deb/WhatsApp_Linux_Instalador.deb"
+echo " ¡LISTO! Tu paquete nativo ha sido creado: ${PKG_NAME}.deb"
 echo "========================================================="
