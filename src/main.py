@@ -39,10 +39,11 @@ class CustomWebEnginePage(QWebEnginePage):
 class WhatsAppApp(QMainWindow):
     notificacion_clic_signal = pyqtSignal(QWebEngineNotification, str)
 
-    def __init__(self):
+    def __init__(self, icon_path):
         super().__init__()
         self.setWindowTitle("WhatsApp Desktop")
         self.resize(1100, 800)
+        self.icon_path = icon_path
 
         self.notificacion_clic_signal.connect(self.procesar_clic_notificacion)
 
@@ -51,13 +52,6 @@ class WhatsAppApp(QMainWindow):
         self.server.removeServer("WhatsAppLinuxApp") 
         self.server.listen("WhatsAppLinuxApp")
         self.server.newConnection.connect(self.manejar_nueva_conexion)
-
-        # 2. RUTAS DE ICONOS
-        if os.path.exists("/usr/share/pixmaps/whatsapp-linux.png"):
-            self.icon_path = "/usr/share/pixmaps/whatsapp-linux.png"
-        else:
-            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            self.icon_path = os.path.join(base_dir, "assets", "icon.png")
 
         self.setWindowIcon(QIcon(self.icon_path))
         self.notificaciones_activas = []
@@ -291,8 +285,21 @@ class WhatsAppApp(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    app.setApplicationName("WhatsApp Desktop")
+    
+    # Configuración de identidad de la aplicación (Crucial para Linux/Wayland/GNOME)
+    app.setApplicationName("whatsapp-linux")
+    app.setDesktopFileName("whatsapp-linux")
     app.setOrganizationName("WhatsAppLinux")
+    
+    # 2. RUTAS DE ICONOS (Detectar antes de la ventana para el icono de la App)
+    if os.path.exists("/usr/share/pixmaps/whatsapp-linux.png"):
+        icon_path = "/usr/share/pixmaps/whatsapp-linux.png"
+    else:
+        # Intentar ruta relativa al script
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        icon_path = os.path.join(base_dir, "assets", "icon.png")
+    
+    app.setWindowIcon(QIcon(icon_path))
     
     # Verificación de instancia única al inicio
     socket = QLocalSocket()
@@ -303,7 +310,7 @@ if __name__ == "__main__":
         socket.disconnectFromServer()
         sys.exit(0)
 
-    window = WhatsAppApp()
+    window = WhatsAppApp(icon_path)
     app.aboutToQuit.connect(window.guardar_sesion_segura)
     window.show()
     

@@ -4,7 +4,7 @@ PKG_NAME="whatsapp-linux"
 BUILD_DIR="debian_build"
 # Extract current version from the control file block (we'll start by defining a NEW_VERSION variable instead)
 # For simplicity, let's set a version variable at the top
-VERSION="1.8.0"
+VERSION="1.9.0"
 DEB_FILE="${PKG_NAME}_${VERSION}.deb"
 
 echo "==> Verificando recursos..."
