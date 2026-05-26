@@ -2,8 +2,8 @@ import sys
 import os
 import subprocess
 import threading
-from PyQt6.QtCore import QUrl, Qt, pyqtSignal
-from PyQt6.QtGui import QIcon, QAction
+from PyQt6.QtCore import QUrl, Qt, pyqtSignal, QTimer
+from PyQt6.QtGui import QIcon, QAction, QDesktopServices # <-- Añadimos QDesktopServices
 from PyQt6.QtWidgets import QApplication, QMainWindow, QSystemTrayIcon, QMenu, QFileDialog
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineNotification, QWebEngineSettings
@@ -14,36 +14,56 @@ class CustomWebEnginePage(QWebEnginePage):
         super().__init__(profile, parent)
 
     def javaScriptConsoleMessage(self, level, message, lineNumber, sourceID):
-        pass # Mantiene la terminal limpia
+        pass # Mantiene la terminal limpia de advertencias de JavaScript
+
+    # --- NUEVO: Interceptar clics en enlaces normales ---
+    def acceptNavigationRequest(self, url, _type, isMainFrame):
+        if _type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
+            # Si el enlace NO es de WhatsApp, lo abrimos en el navegador del sistema
+            if "whatsapp.com" not in url.host() and "whatsapp.net" not in url.host():
+                QDesktopServices.openUrl(url)
+                return False # Cancelamos la carga dentro de nuestra app
+        return super().acceptNavigationRequest(url, _type, isMainFrame)
+
+    # --- NUEVO: Interceptar enlaces que exigen abrir "Una nueva pestaña" (target="_blank") ---
+    def createWindow(self, _type):
+        # Creamos una página invisible temporal para atrapar la URL que WhatsApp intenta abrir
+        temp_page = QWebEnginePage(self.profile(), self)
+        temp_page.urlChanged.connect(lambda url, p=temp_page: self.abrir_externo(url, p))
+        return temp_page
+
+    def abrir_externo(self, url, page):
+        QDesktopServices.openUrl(url) # Abre tu Firefox/Chrome predeterminado
+        page.deleteLater()            # Destruimos la página temporal
 
 class WhatsAppApp(QMainWindow):
-    # Señal personalizada para comunicar el hilo de la notificación con la ventana principal
-    notificacion_clic_signal = pyqtSignal(QWebEngineNotification)
+    notificacion_clic_signal = pyqtSignal(QWebEngineNotification, str)
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("WhatsApp Desktop")
         self.resize(1100, 800)
 
-        # Conectar la señal de clic al método que abre la ventana
         self.notificacion_clic_signal.connect(self.procesar_clic_notificacion)
 
-        # --- 1. SERVIDOR DE INSTANCIA ÚNICA ---
+        # 1. SERVIDOR DE INSTANCIA ÚNICA
         self.server = QLocalServer(self)
-        self.server.removeServer("WhatsAppLinuxApp") # Limpia bloqueos anteriores
+        self.server.removeServer("WhatsAppLinuxApp") 
         self.server.listen("WhatsAppLinuxApp")
         self.server.newConnection.connect(self.manejar_nueva_conexion)
 
-        # Rutas de Iconos
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.icon_path = os.path.join(base_dir, "assets", "icon.png")
-        if not os.path.exists(self.icon_path):
-            self.icon_path = os.path.abspath("assets/icon.png")
+        # 2. RUTAS DE ICONOS
+        if os.path.exists("/usr/share/pixmaps/whatsapp-linux.png"):
+            self.icon_path = "/usr/share/pixmaps/whatsapp-linux.png"
+        else:
+            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            self.icon_path = os.path.join(base_dir, "assets", "icon.png")
 
         self.setWindowIcon(QIcon(self.icon_path))
         self.notificaciones_activas = []
+        self.notification_lock = threading.Lock()
 
-        # --- 2. SESIÓN PERSISTENTE REFORZADA ---
+        # 3. SESIÓN PERSISTENTE
         storage_path = os.path.expanduser("~/.config/whatsapp-linux-data")
         os.makedirs(storage_path, exist_ok=True)
 
@@ -66,14 +86,18 @@ class WhatsAppApp(QMainWindow):
         self.browser.setUrl(QUrl("https://web.whatsapp.com"))
         self.setCentralWidget(self.browser)
 
-        # Configurar el System Tray
+        # 5. CONFIGURAR SYSTEM TRAY
         self.tray_icon = QSystemTrayIcon(self)
-        if os.path.exists(self.icon_path):
-            self.tray_icon.setIcon(QIcon(self.icon_path))
-        else:
-            self.tray_icon.setIcon(QIcon.fromTheme("whatsapp"))
+        self.tray_icon.setIcon(QIcon(self.icon_path))
 
+        self.init_tray_timer = QTimer(self)
+        self.init_tray_timer.timeout.connect(self.intentar_iniciar_tray)
+        self.init_tray_timer.start(2000)
+        self.intentar_iniciar_tray()
+
+    def intentar_iniciar_tray(self):
         if QSystemTrayIcon.isSystemTrayAvailable():
+            self.init_tray_timer.stop()
             tray_menu = QMenu()
             show_action = QAction("Abrir WhatsApp", self)
             show_action.triggered.connect(self.mostrar_ventana)
@@ -84,9 +108,16 @@ class WhatsAppApp(QMainWindow):
             tray_menu.addAction(quit_action)
 
             self.tray_icon.setContextMenu(tray_menu)
+            self.tray_icon.activated.connect(self.tray_icon_activated)
             self.tray_icon.show()
 
-    # --- FUNCIONES DE INSTANCIA ÚNICA ---
+    def tray_icon_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            if self.isVisible():
+                self.hide()
+            else:
+                self.mostrar_ventana()
+
     def manejar_nueva_conexion(self):
         socket = self.server.nextPendingConnection()
         if socket:
@@ -95,10 +126,9 @@ class WhatsAppApp(QMainWindow):
     def leer_socket(self, socket):
         msg = socket.readAll().data()
         if b"DESPERTAR" in msg:
-            self.mostrar_ventana() # Si intentan abrir la app de nuevo, solo maximizamos
+            self.mostrar_ventana() 
         socket.disconnectFromServer()
 
-    # --- FUNCIONES DE DESCARGA Y PERMISOS ---
     def manejar_descarga(self, download):
         default_path = os.path.join(os.path.expanduser("~"), "Descargas", download.downloadFileName())
         path, _ = QFileDialog.getSaveFileName(self, "Guardar archivo", default_path)
@@ -108,50 +138,139 @@ class WhatsAppApp(QMainWindow):
             download.accept()
 
     def conceder_permisos(self, url, feature):
-        if feature == QWebEnginePage.Feature.Notifications:
+        print(f"[PERMISOS] WhatsApp está solicitando permiso para: {feature}", flush=True)
+        if feature in (
+            QWebEnginePage.Feature.Notifications,
+            QWebEnginePage.Feature.MediaAudioCapture,
+            QWebEnginePage.Feature.MediaVideoCapture,
+            QWebEnginePage.Feature.MediaAudioVideoCapture
+        ):
             self.page.setFeaturePermission(url, feature, QWebEnginePage.PermissionPolicy.PermissionGrantedByUser)
+            print(f"[PERMISOS] -> Permiso concedido automáticamente.", flush=True)
 
-    # --- 3. NOTIFICACIONES PUSH CLICKEABLES ---
     def manejar_notificacion(self, notification: QWebEngineNotification):
-        self.notificaciones_activas.append(notification)
-        
-        # Ejecutamos la notificación en un hilo secundario para poder "esperar" el clic del usuario
-        # sin congelar la aplicación principal
+        tag = f"whatsapp-linux-{notification.title()}"
+
+        print("\n" + "="*50, flush=True)
+        print(f"[RECEPCIÓN] Nueva notificación:", flush=True)
+        print(f"  -> Remitente : {notification.title()}", flush=True)
+        print(f"  -> Mensaje   : {notification.message()}", flush=True)
+        print("="*50, flush=True)
+
         def ejecutar_notificacion():
             try:
-                # El parámetro '--action=default' hace que el globo de Debian sea "Clickeable"
-                res = subprocess.run([
+                existing_sys_id = None
+                historico_mensajes = []
+
+                with self.notification_lock:
+                    for n in self.notificaciones_activas:
+                        if n['tag'] == tag:
+                            existing_sys_id = n['sys_id']
+                            historico_mensajes = n.get('mensajes', [])
+                            break
+
+                # Agrupamos los mensajes del mismo remitente
+                historico_mensajes.append(notification.message())
+                mensajes_mostrar = historico_mensajes[-5:]
+                cuerpo_notificacion = "\n".join(mensajes_mostrar)
+
+                cmd = [
                     "notify-send",
-                    notification.title(), notification.message(),
+                    notification.title(), cuerpo_notificacion,
                     "-i", self.icon_path,
-                    "-a", "WhatsApp Desktop",
-                    "--action=default=Abrir", 
-                    "--hint=int:transient:1"
-                ], capture_output=True, text=True, check=True)
-                
-                # Si el usuario hace clic, notify-send imprime "default"
-                if "default" in res.stdout:
-                    self.notificacion_clic_signal.emit(notification)
-            except subprocess.CalledProcessError:
-                # Si la versión del sistema operativo es muy antigua y no soporta --action,
-                # mandamos la notificación normal de respaldo
-                subprocess.run([
+                    "-a", "WhatsApp Linux",
+                    "-h", f"string:desktop-entry:whatsapp-linux",
+                    "--action=default=Abrir",
+                    "-p"
+                ]
+
+                if existing_sys_id is not None:
+                    cmd.extend(["-r", str(existing_sys_id)])
+
+                print(f"[SISTEMA] Ejecutando: {' '.join(cmd)}", flush=True)
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+                sys_id_str = proc.stdout.readline().strip()
+                if not sys_id_str.isdigit():
+                    proc.wait()
+                    if "default" in proc.stdout.read():
+                        self.notificacion_clic_signal.emit(notification, tag)
+                    return
+
+                sys_id = int(sys_id_str)
+                print(f"[SISTEMA] ID asignado/actualizado: {sys_id}", flush=True)
+
+                notif_data = {
+                    'qt': notification, 
+                    'sys_id': sys_id, 
+                    'tag': tag,
+                    'process': proc,
+                    'mensajes': historico_mensajes
+                }
+
+                with self.notification_lock:
+                    # Quitamos cualquier registro anterior de este remitente
+                    self.notificaciones_activas = [n for n in self.notificaciones_activas if n['tag'] != tag]
+                    self.notificaciones_activas.append(notif_data)
+
+                # Esperar a que el usuario interactúe (o que el SO cierre esta burbuja específica)
+                stdout, _ = proc.communicate()
+
+                if "default" in stdout:
+                    self.notificacion_clic_signal.emit(notification, tag)
+
+                # Limpieza de memoria: Solo borrar si el proceso que acaba de terminar sigue siendo el más reciente
+                with self.notification_lock:
+                    self.notificaciones_activas = [
+                        n for n in self.notificaciones_activas 
+                        if n['process'] != proc
+                    ]
+
+            except (subprocess.SubprocessError, FileNotFoundError):
+                cmd_fallback = [
                     "notify-send", notification.title(), notification.message(),
-                    "-i", self.icon_path, "-a", "WhatsApp Desktop", "--hint=int:transient:1"
-                ])
-                
+                    "-i", self.icon_path, "-a", "WhatsApp Linux",
+                    "-h", f"string:desktop-entry:whatsapp-linux"
+                ]
+                subprocess.run(cmd_fallback)
+
         threading.Thread(target=ejecutar_notificacion, daemon=True).start()
-        notification.closed.connect(lambda: self.limpiar_notificacion(notification))
 
-    def procesar_clic_notificacion(self, notification):
+    def procesar_clic_notificacion(self, clicked_notification, clicked_tag):
+        print(f"\n[ACCIÓN] Clic detectado. Abriendo chat de: {clicked_tag}", flush=True)
         self.mostrar_ventana()
-        notification.click() # Le avisa a WhatsApp Web que abra ese chat específico
 
-    def limpiar_notificacion(self, notification):
-        if notification in self.notificaciones_activas:
-            self.notificaciones_activas.remove(notification)
+        try:
+            clicked_notification.click() 
+        except Exception:
+            pass
 
-    # --- FUNCIONES DE VENTANA ---
+        with self.notification_lock:
+            ids_to_close = [n['sys_id'] for n in self.notificaciones_activas if n['tag'] == clicked_tag]
+
+            print(f"[ACCIÓN] Limpiando {len(ids_to_close)} notificaciones del OS asociadas...", flush=True)
+            for sys_id in ids_to_close:
+                try:
+                    subprocess.run([
+                        "gdbus", "call", "--session",
+                        "--dest", "org.freedesktop.Notifications",
+                        "--object-path", "/org/freedesktop/Notifications",
+                        "--method", "org.freedesktop.Notifications.CloseNotification",
+                        f"uint32 {sys_id}"
+                    ], check=False, capture_output=True)
+                    print(f"  -> Notificación {sys_id} forzada a cerrar.", flush=True)
+                except Exception:
+                    pass 
+
+            self.notificaciones_activas = [n for n in self.notificaciones_activas if n['tag'] != clicked_tag]
+
+    def limpiar_notificacion(self, notification_to_clean):
+        with self.notification_lock:
+            # Elimina la notificación si el usuario la cierra manualmente
+            self.notificaciones_activas = [
+                n for n in self.notificaciones_activas if n['qt'] is not notification_to_clean
+            ]
+
     def mostrar_ventana(self):
         self.show()
         if self.isMinimized():
@@ -164,35 +283,28 @@ class WhatsAppApp(QMainWindow):
         self.hide()
 
     def guardar_sesion_segura(self):
-        # Esta función se llama sola justo cuando el sistema se va a apagar o cierras la app,
-        # forzando el guardado en el disco para no perder la sesión.
         try:
             self.page.deleteLater()
             self.profile.deleteLater()
-        except:
+        except Exception:
             pass
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setApplicationName("WhatsApp Desktop")
     app.setOrganizationName("WhatsAppLinux")
-    app.setDesktopFileName("whatsapp-linux.desktop")
     
-    # --- 4. VERIFICACIÓN DE INSTANCIA ÚNICA AL ARRANCAR ---
+    # Verificación de instancia única al inicio
     socket = QLocalSocket()
     socket.connectToServer("WhatsAppLinuxApp")
     if socket.waitForConnected(500):
-        # ¡La app ya está abierta en segundo plano!
-        # Le enviamos un mensaje para que se despierte y cerramos este proceso nuevo.
         socket.write(b"DESPERTAR")
         socket.waitForBytesWritten(500)
         socket.disconnectFromServer()
         sys.exit(0)
 
     window = WhatsAppApp()
-    
-    # Asegurarnos de guardar la sesión en caso de apagado o salida
     app.aboutToQuit.connect(window.guardar_sesion_segura)
-    
     window.show()
+    
     sys.exit(app.exec())
