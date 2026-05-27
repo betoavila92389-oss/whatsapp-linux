@@ -25,24 +25,15 @@ Fue creado para ofrecer una solución robusta y de código abierto para los usua
 
 ## 📦 Instalación
 
-A continuación se detallan las instrucciones para dos de las familias de distribuciones más populares: Debian (y derivados como Ubuntu, Mint) y Arch Linux (y derivados como CachyOS, Manjaro).
+A continuación se detallan las instrucciones para dos de las familias de distribuciones más populares: Debian (y derivados como Ubuntu, Mint) y Arch Linux (y derivados como CachyOS, Manjaro). El proceso está diseñado para ser lo más simple posible, donde el propio paquete se encarga de gestionar sus dependencias.
 
 ---
 
 ### 🐧 Para Debian, Ubuntu, Linux Mint, etc.
 
-El proceso consiste en construir un paquete `.deb` desde el código fuente y luego instalarlo con `apt`.
+El proceso se simplifica a dos pasos: construir el paquete `.deb` y dejar que `apt` lo instale junto a sus dependencias.
 
-#### 1. Instalar Prerrequisitos
-
-Primero, asegúrate de tener las herramientas necesarias para compilar y las dependencias que la aplicación necesita para funcionar.
-
-```bash
-sudo apt update
-sudo apt install python3 python3-pyqt6 python3-pyqt6.qtwebengine libnotify-bin
-```
-
-#### 2. Construir el Paquete `.deb`
+#### 1. Construir el Paquete `.deb`
 
 Navega al directorio raíz del proyecto y ejecuta el script de construcción.
 
@@ -56,55 +47,46 @@ chmod +x build_deb.sh
 
 Al finalizar, tendrás un archivo llamado `whatsapp-linux_1.9.0.deb` (la versión puede variar) en el directorio del proyecto.
 
-#### 3. Instalar el Paquete
+#### 2. Instalar el Paquete y sus Dependencias
 
-Usa `apt` para instalar el paquete generado. Usar `apt` en lugar de `dpkg` es recomendable porque manejará automáticamente cualquier dependencia que falte.
+Usa `apt` para instalar el paquete generado. `apt` leerá las dependencias definidas dentro del paquete y las instalará automáticamente desde los repositorios oficiales de tu distribución.
 
 ```bash
+# Este comando instala la aplicación y todas sus dependencias en un solo paso
 sudo apt install ./whatsapp-linux_1.9.0.deb
 ```
 
-Una vez instalado, podrás encontrar "WhatsApp Desktop" en el menú de aplicaciones de tu escritorio.
+¡Y eso es todo! Una vez instalado, podrás encontrar "WhatsApp Desktop" en el menú de aplicaciones de tu escritorio.
 
 ---
 
 ### ARCH PARA Arch Linux, CachyOS, Manjaro, etc.
 
-Para sistemas basados en Arch, el método estándar es usar `makepkg` con un archivo `PKGBUILD`.
+Para sistemas basados en Arch, el método estándar es usar `makepkg`. Este proceso compila el paquete y gestiona las dependencias de forma automática.
 
-#### 1. Instalar Prerrequisitos y Herramientas
+#### 1. Requisito Único: Herramientas de Compilación
 
-Asegúrate de tener el grupo de paquetes `base-devel`, que incluye `makepkg` y otras herramientas de compilación. Luego, instala las dependencias específicas de la aplicación usando `pacman`.
+Si nunca has compilado paquetes de Arch, asegúrate de tener el grupo de paquetes `base-devel`, que incluye `makepkg`. Esto solo se hace una vez.
 
 ```bash
 # Instalar herramientas de compilación si no las tienes
 sudo pacman -S --needed base-devel
-
-# Instalar dependencias de la aplicación
-sudo pacman -S python-pyqt6 python-pyqt6-webengine libnotify
 ```
 
-#### 2. Preparar el `PKGBUILD`
+#### 2. Construir e Instalar Todo en un Paso
 
-En la raíz del directorio del proyecto, ya se encuentra un archivo `PKGBUILD` listo para usar. Este archivo le dice a `makepkg` cómo construir e instalar el paquete.
-
-*(Si no lo tienes, crea un archivo llamado `PKGBUILD` en la raíz del proyecto y pega el contenido que se encuentra en el archivo `PKGBUILD` del repositorio).*
-
-#### 3. Construir e Instalar el Paquete
-
-Ahora, desde la raíz del proyecto (donde está el `PKGBUILD`), ejecuta `makepkg`.
+Navega a la raíz del directorio del proyecto (donde se encuentra el archivo `PKGBUILD`) y ejecuta un solo comando:
 
 ```bash
-# Construye el paquete e instala las dependencias y el paquete final
+# Este comando construye el paquete, instala sus dependencias y finalmente instala la aplicación
 makepkg -si
 ```
 
-Desglose de los comandos:
-*   `makepkg`: Construye el paquete.
-*   `-s` (`--syncdeps`): Instala automáticamente las dependencias listadas en el `PKGBUILD` usando `pacman`.
-*   `-i` (`--install`): Instala el paquete recién construido en tu sistema una vez que la compilación es exitosa.
+Desglose del comando `-si`:
+*   `-s` (`--syncdeps`): Busca e instala automáticamente las dependencias (`python-pyqt6`, `libnotify`, etc.) desde los repositorios de Arch.
+*   `-i` (`--install`): Instala el paquete `whatsapp-linux` recién construido en tu sistema.
 
-`makepkg` creará un archivo como `whatsapp-linux-1.9.0-1-any.pkg.tar.zst` y luego `pacman` lo instalará. Después de este proceso, "WhatsApp Desktop" estará disponible en tu menú de aplicaciones y se integrará correctamente en tu sistema Arch.
+`makepkg` creará un archivo como `whatsapp-linux-1.9.0-1-any.pkg.tar.zst` y luego `pacman` lo instalará, resolviendo todas las dependencias en el proceso. Después de esto, "WhatsApp Desktop" estará disponible en tu menú de aplicaciones.
 
 ## 🚀 Uso
 

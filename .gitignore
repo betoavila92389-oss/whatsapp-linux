@@ -1,0 +1,71 @@
+# =========================================
+# Archivos específicos del proyecto a ignorar
+# =========================================
+# Archivo de contexto de Gemini
+GEMINI.md
+# Script de prueba de notificaciones
+test_notify.py
+
+# =========================================
+# Entornos virtuales de Python
+# =========================================
+# Ignorar el directorio del entorno virtual
+/venv/
+/env/
+/.env
+/.venv
+
+# =========================================
+# Archivos de Bytecode y Cache de Python
+# =========================================
+# Ignorar el caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# =========================================
+# Artefactos de Compilación y Paquetes
+# =========================================
+# Paquetes de Debian generados
+*.deb
+
+# Paquetes de Arch Linux generados por makepkg
+*.pkg.tar.zst
+*.pkg.tar.gz
+
+# =========================================
+# Directorios de Compilación Temporales
+# =========================================
+# Directorio de compilación para paquetes Debian
+/debian_build/
+
+# Directorios generados por makepkg para Arch Linux.
+# Se recomienda ejecutar makepkg en un subdirectorio para evitar conflictos
+# con el directorio 'src' del proyecto.
+/pkg/
+
+# =========================================
+# Versiones Anteriores y Archivos Obsoletos
+# =========================================
+/versiones_anteriores/
+
+# =========================================
+# Logs y Bases de Datos
+# =========================================
+*.log
+*.sqlite3
+*.db
+
+# =========================================
+# Configuraciones de IDE y Editores
+# =========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# =========================================
+# Archivos del sistema operativo
+# =========================================
+.DS_Store
+Thumbs.db
